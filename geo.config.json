@@ -1,0 +1,35 @@
+{
+  "siteUrl": "https://example.tomu-ai.dev",
+  "name": "プロダクト名",
+  "tagline": "一行で言うと何をするアプリか",
+  "description": "AIや検索エンジンに読ませたい説明文（120〜160字程度）。誰の、どんな課題を、どう解決するかを具体的に書く。",
+  "lang": "ja",
+  "author": {
+    "name": "とむ",
+    "url": "https://x.com/tomu_ai_dev"
+  },
+  "ogImage": "/og.png",
+  "app": {
+    "category": "ProductivityApplication",
+    "os": "Web",
+    "price": "0",
+    "priceCurrency": "JPY"
+  },
+  "pages": [
+    { "path": "/", "title": "トップ", "summary": "プロダクトの概要と主な機能", "changefreq": "weekly", "priority": 1.0 },
+    { "path": "/about", "title": "使い方", "summary": "基本的な使い方と画面の説明", "changefreq": "monthly", "priority": 0.8 }
+  ],
+  "features": [
+    "主な機能1（具体的に）",
+    "主な機能2",
+    "主な機能3"
+  ],
+  "faq": [
+    { "q": "無料で使えますか？", "a": "基本機能は無料です。" },
+    { "q": "データはどこに保存されますか？", "a": "ここに具体的な回答を書きます。" }
+  ],
+  "aiCrawlers": {
+    "allow": ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "Claude-User", "PerplexityBot", "Google-Extended", "Applebot-Extended"],
+    "disallowPaths": ["/api/", "/admin/", "/app/"]
+  }
+}
