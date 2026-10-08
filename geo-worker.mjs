@@ -1,39 +1,48 @@
 // Cloudflare Workers 用 GEO ミドルウェア
-// - /robots.txt, /llms.txt, /sitemap.xml を設定から配信
-// - HTML レスポンスの <head> にメタタグ・OGP・JSON-LD を自動注入（HTMLRewriter）
+// - /robots.txt, /llms.txt, /sitemap.xml を設定から配信（既存のハンドラーが返すものがあればそちらを優先）
+// - pages に書いたページの HTML の <head> にメタタグ・OGP・JSON-LD を注入（HTMLRewriter）
 //
 // 使い方（既存 Worker に組み込む）:
 //   import config from "./geo.config.json";
 //   import { withGeo } from "./geo-worker.mjs";
 //   export default { fetch: withGeo(config, yourExistingFetch) };
-import { buildRobots, buildLlms, buildSitemap, buildHead } from "./geo-lib.mjs";
+//
+// ⚠ 静的アセット（assets）を使う場合、wrangler の設定で pages のパスに
+//   "run_worker_first" を指定しないと、アセットが Worker を通らずに返り注入されない（README 参照）。
+import { checkConfig, findPage, buildRobots, buildLlms, buildSitemap, buildHead } from "./geo-lib.mjs";
 
 const TEXT = "text/plain; charset=utf-8";
 const CACHE = "public, max-age=3600";
 
+const ROUTES = {
+  "/robots.txt": (c) => [buildRobots(c), TEXT],
+  "/llms.txt": (c) => [buildLlms(c), TEXT],
+  "/sitemap.xml": (c) => [buildSitemap(c), "application/xml; charset=utf-8"],
+};
+
 export function geoRoute(config, request) {
   const { pathname } = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  switch (pathname) {
-    case "/robots.txt":
-      return new Response(buildRobots(config), { headers: { "content-type": TEXT, "cache-control": CACHE } });
-    case "/llms.txt":
-      return new Response(buildLlms(config), { headers: { "content-type": TEXT, "cache-control": CACHE } });
-    case "/sitemap.xml":
-      return new Response(buildSitemap(config), {
-        headers: { "content-type": "application/xml; charset=utf-8", "cache-control": CACHE },
-      });
-    default:
-      return null;
-  }
+  const route = ROUTES[pathname];
+  if (!route) return null;
+  const [body, type] = route(config);
+  return new Response(request.method === "HEAD" ? null : body, {
+    headers: { "content-type": type, "cache-control": CACHE },
+  });
+}
+
+// 既存ハンドラーが自前の robots.txt などを返したか（SPA の index.html フォールバックは除外）
+function isOwnFile(res) {
+  return res.ok && !(res.headers.get("content-type") || "").includes("text/html");
 }
 
 export function injectHead(config, request, response) {
+  if (!response.ok || response.status === 204) return response;
   const type = response.headers.get("content-type") || "";
   if (!type.includes("text/html")) return response;
   const { pathname } = new URL(request.url);
-  // 設定に無いページ（アプリ本体など）には注入しない
-  if (!config.pages.some((p) => p.path === pathname)) return response;
+  // 設定に無いページ（アプリ本体など）には注入しない。"/about/" "/about.html" は "/about" と同じ扱い
+  if (!findPage(config, pathname)) return response;
 
   const head = buildHead(config, pathname);
   return new HTMLRewriter()
@@ -52,9 +61,21 @@ export function injectHead(config, request, response) {
 }
 
 export function withGeo(config, handler) {
+  const { errors, warnings } = checkConfig(config);
+  if (errors.length) throw new Error(`geo.config.json: ${errors.join(" / ")}`);
+  warnings.forEach((w) => console.warn(`[geo] ⚠ ${w}`));
+
   return async (request, env, ctx) => {
-    const hit = geoRoute(config, request);
-    if (hit) return hit;
+    const generated = geoRoute(config, request);
+    if (generated) {
+      // 既存の robots.txt などを黙って上書きしない
+      const own = await Promise.resolve()
+        .then(() => handler(request, env, ctx))
+        .catch(() => null);
+      if (own && isOwnFile(own)) return own;
+      own?.body?.cancel();
+      return generated;
+    }
     const res = await handler(request, env, ctx);
     return injectHead(config, request, res);
   };
