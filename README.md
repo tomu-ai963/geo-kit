@@ -28,6 +28,21 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 組み込み先では、コピーした kit のファイルに**手を入れない**でください（kit を更新したら丸ごと差し替える）。
 足りない機能は kit 側に入れます。
 
+#### 版の番号（コピー元とのずれに気づく）
+
+`geo-lib.mjs` / `geo-build.mjs` / `geo-worker.mjs` は `VERSION` を export します（今は `1.0.0`）。
+
+- 3つの版が違うと、import した時点でエラーになります（一部のファイルだけ差し替えた状態を防ぐ）
+- `node geo/geo-build.mjs --version` で、組み込み先の版を表示できます
+- 組み込み先のテストに版を書いておくと、kit を更新したときに更新し忘れたリポジトリが分かります
+
+  ```js
+  import { VERSION } from "../geo/geo-lib.mjs";
+  assert.equal(VERSION, "1.0.0"); // kit 本体の package.json の version と同じにする
+  ```
+
+- 中身まで確かめるなら `git diff --no-index ../geo-kit/geo-lib.mjs geo/geo-lib.mjs`
+
 `test/` と `package.json` は kit 自体のテスト用です。組み込み先にはコピー不要です。
 
 ## 置き場所の前提
@@ -55,6 +70,7 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 - `--inject` は `pages` の各パスに対応する HTML（`/` → `index.html`、`/about` → `about/index.html` か `about.html`）の `<head>` に直接書き込みます
   - 既存の `<title>` / `meta description` / canonical / `og:*` / `twitter:*` / JSON-LD は取り除いて GEO のタグに置き換えます（差分は git で確認してください）
   - `<!-- GEO: ... -->` 〜 `<!-- /GEO -->` の範囲を毎回入れ替えるので、何度実行しても同じ結果になります
+  - 書き込むタグは、`<head>` の中の既存のタグと同じ字下げにそろえます
 - `--inject` を使わない場合は、`geo-head.html` の該当ページ部分を手で `<head>` に貼ります
 - `geo-head.html` は公開ディレクトリではなく **config と同じフォルダ**に出力されます（ルート公開の場合は `geo/` ごと公開されますが、中身は各ページの `<head>` と同じなので問題ありません）
 - 既に手書きの `robots.txt` などがある場合は**上書きせずスキップ**して `⚠` を出します。中身を `geo.config.json` に移してから `--force` を付けて実行してください
@@ -78,13 +94,13 @@ node geo/geo-build.mjs geo/geo.config.json frontend/public --inject --html-root=
 
 #### 自前のスクリプトから使う（ファイルを足したいとき）
 
-使い方ガイドなど、kit が作らないファイルも一緒に生成・照合したいときは、`planFiles` で計画して `syncFiles` で書き込みます。
+kit が作らないファイルも一緒に生成・照合したいときは、`planFiles` で計画して `syncFiles` で書き込みます。
 
 ```js
 import { planFiles, syncFiles } from "./geo-build.mjs";
 
-const plan = planFiles(config, { outDir: "public", htmlRoot: ".", inject: true, headers: "public/_headers", headersExtra: ["/llms-full.txt"] });
-plan.files["public/llms-full.txt"] = buildGuide(config); // 自前の生成物を足す
+const plan = planFiles(config, { outDir: "public", htmlRoot: ".", inject: true, headers: "public/_headers", headersExtra: ["/extra.txt"] });
+plan.files["public/extra.txt"] = buildExtra(config); // 自前の生成物を足す
 const { written, stale, skipped } = syncFiles(plan, { check: process.argv.includes("--check") });
 ```
 
@@ -93,6 +109,7 @@ const { written, stale, skipped } = syncFiles(plan, { check: process.argv.includ
 利用者が URL を自分の AI（ChatGPT・Claude など）に渡して、使い方を聞くための説明書（既定は `/llms-full.txt`）。
 llms.txt（概要。検索向け）とは読み手が違い、冒頭に「利用者が知りたいこと → 読む章」の対応表と、AI へのお願いを置きます。
 `guide` を書くと、outDir にガイドを出力し、llms.txt の Pages の直後に `## Docs` でリンクし、`--headers` の charset にも入れます。
+Workers（`withGeo`）では `guide.path` のリクエストにガイドを返します。
 
 ```json
 "guide": {
@@ -113,6 +130,20 @@ llms.txt（概要。検索向け）とは読み手が違い、冒頭に「利用
 - `from: "features"` は description と機能一覧、`from: "faq"` は FAQ を本文にする（llms.txt・JSON-LD と同じ文なので、料金などが片方だけ古くならない）
 - 画面のボタン名は「」で囲み、画面の文言と同じにする（AI がそのまま案内できる）
 - アプリの画面には、この URL と「頼み方の文」をコピーできるボタンを置くと使ってもらえます
+
+#### llms.txt にリンクを足す（`docs`）
+
+ほかの説明書・API の文書などを llms.txt の `## Docs` に載せたいときは `docs` に書きます（`guide` があればその後ろ）。
+生成後の llms.txt に文字列を差し込む必要はありません。
+
+```json
+"docs": [
+  { "title": "API リファレンス", "url": "/api.md", "summary": "外部から呼べる API の説明" },
+  { "title": "開発ブログ", "url": "https://example.com/blog" }
+]
+```
+
+- `url` は `/` から始まるパス（`siteUrl` を前に付ける）か `https://`
 
 #### 本文の紹介文（`body`）
 
@@ -189,7 +220,18 @@ Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付き�
 
 ## 設定のコツ（中身が一番効きます）
 
-- `description` は「誰の・どんな課題を・どう解決するか」を具体的に。AIはここを要約に使います
+- `description` は「誰の・どんな課題を・どう解決するか」を具体的に。AIはここを要約に使います（llms.txt・JSON-LD に入る）
+- 検索結果の説明文（`<meta name="description">` / `og:description`）は **160 字まで**が目安で、超えると途中で切れます。
+  `description` が長いときは、検索用の短い版を `metaDescription` に書いてください（120〜160 字程度）。
+  超えていると `⚠` が出ます。トップ以外のページは `pages[].summary`、それも無ければ `metaDescription` を使い、
+  `pages[].metaDescription` を書けばそのページだけ差し替えられます
+- FAQ の JSON-LD（`FAQPage`）は、**既定ではトップページだけ**に入れます。Google の指針では「そのページに FAQ が表示されていること」が前提のため、
+  法務ページなどには入れません。FAQ を表示しているページが別なら `pages[].faq: true`、トップに表示していないなら `faq: false` を書きます
+  （llms.txt の `## FAQ` は `faq` があれば常に出ます）
+- 運営者（屋号）は `publisher` に書きます。JSON-LD の `publisher`（Organization）と、llms.txt の「運営」になります
+  ```json
+  "publisher": { "name": "屋号", "url": "https://example.com" }
+  ```
 - `faq` は実際に聞かれそうな質問を書く。AIの回答にそのまま引用されやすい部分です
 - `pages` には**JavaScriptなしでも中身が読めるページ**だけを入れる。SPA本体は `disallowPaths` 側へ
 - `pages[].lastmod`（`"2026-10-08"` 形式）を書くと sitemap の更新日に使われます。
@@ -203,12 +245,15 @@ Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付き�
   ```
   - `period` は `"month"` か `"year"`。JSON-LD では `UnitPriceSpecification`（`billingDuration`）、llms.txt の `## Pricing` では「月額 300 円」になります
   - 従来の `app.price` / `app.priceCurrency`（1件・期間なし）も使えます（`## Pricing` は出ません）
-- 省略できる項目: `ogImage` `author` `lang` `app` `features` `faq` `body` `guide` `aiCrawlers`
+- 省略できる項目: `metaDescription` `ogImage` `author` `publisher` `lang` `app` `features` `faq` `body` `guide` `docs` `aiCrawlers`
 
 ## 生成時のチェック
 
 - `✖` … 必須項目（`siteUrl` `name` `tagline` `description` `pages[].path` `pages[].title`）が抜けている。生成せず終了コード 1
-- `⚠` … 生成はするが、サンプル文が残っている・`ogImage` が無い・既存ファイルをスキップした・HTML が見つからない など
+- `⚠` … 生成はするが、サンプル文が残っている・説明文が長すぎる・`ogImage` が無い・既存ファイルをスキップした・HTML が見つからない など
+
+生成したファイルには `Generated by GEO Kit` の印が入ります（自前のスクリプトから `planFiles` で作っても同じ）。
+この印が無い既存ファイルは手書きとみなして上書きしません。1.0.0 より前の印（`Generated by geo-build.mjs`）も生成物として扱います。
 
 ## 公開前のチェック
 

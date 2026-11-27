@@ -1,5 +1,5 @@
 // Cloudflare Workers 用 GEO ミドルウェア
-// - /robots.txt, /llms.txt, /sitemap.xml を設定から配信（既存のハンドラーが返すものがあればそちらを優先）
+// - /robots.txt, /llms.txt, /sitemap.xml（guide があればそのパスも）を設定から配信（既存のハンドラーが返すものがあればそちらを優先）
 // - pages に書いたページの HTML の <head> にメタタグ・OGP・JSON-LD を注入（HTMLRewriter）
 //
 // 使い方（既存 Worker に組み込む）:
@@ -9,7 +9,12 @@
 //
 // ⚠ 静的アセット（assets）を使う場合、wrangler の設定で pages のパスに
 //   "run_worker_first" を指定しないと、アセットが Worker を通らずに返り注入されない（README 参照）。
-import { checkConfig, findPage, buildRobots, buildLlms, buildSitemap, buildHead } from "./geo-lib.mjs";
+import { VERSION as LIB_VERSION, checkConfig, findPage, buildRobots, buildLlms, buildSitemap, buildHead, buildGuide } from "./geo-lib.mjs";
+
+// 版の番号（geo-lib.mjs と同じでなければ、片方だけ差し替えたことになる）
+export const VERSION = "1.0.0";
+if (LIB_VERSION !== VERSION)
+  throw new Error(`geo-worker.mjs (${VERSION}) と geo-lib.mjs (${LIB_VERSION}) の版が違います。kit のファイルは丸ごと差し替えてください`);
 
 const TEXT = "text/plain; charset=utf-8";
 const CACHE = "public, max-age=3600";
@@ -23,7 +28,8 @@ const ROUTES = {
 export function geoRoute(config, request) {
   const { pathname } = new URL(request.url);
   if (request.method !== "GET" && request.method !== "HEAD") return null;
-  const route = ROUTES[pathname];
+  // 使い方ガイド（設定に guide があるときだけ）
+  const route = ROUTES[pathname] ?? (config.guide && pathname === config.guide.path ? (c) => [buildGuide(c), TEXT] : null);
   if (!route) return null;
   const [body, type] = route(config);
   return new Response(request.method === "HEAD" ? null : body, {
