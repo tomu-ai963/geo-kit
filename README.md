@@ -12,6 +12,7 @@ AI検索（ChatGPT / Claude / Perplexity / Google AI Overviews など）にプ�
 | `sitemap.xml` | 公開ページ一覧 |
 | `geo-head.html` | 各ページの `<head>` に入れるメタタグ・OGP・JSON-LD（貼り付け用の控え。`--inject` を使うときは出さない） |
 | 本文の紹介文（任意） | HTML に置いた `<!-- GEO-BODY --><!-- /GEO-BODY -->` の間に、JS なしで読める紹介文（`body`） |
+| `llms-full.txt`（任意） | AI に渡す使い方ガイド（`guide`）。llms.txt からリンクする |
 | `_headers` の charset（任意） | Cloudflare の静的アセットで `llms.txt` / `robots.txt` に `charset=utf-8` を付ける（`--headers`） |
 
 ## ファイル構成
@@ -86,6 +87,32 @@ const plan = planFiles(config, { outDir: "public", htmlRoot: ".", inject: true, 
 plan.files["public/llms-full.txt"] = buildGuide(config); // 自前の生成物を足す
 const { written, stale, skipped } = syncFiles(plan, { check: process.argv.includes("--check") });
 ```
+
+#### 使い方ガイド（`guide`）
+
+利用者が URL を自分の AI（ChatGPT・Claude など）に渡して、使い方を聞くための説明書（既定は `/llms-full.txt`）。
+llms.txt（概要。検索向け）とは読み手が違い、冒頭に「利用者が知りたいこと → 読む章」の対応表と、AI へのお願いを置きます。
+`guide` を書くと、outDir にガイドを出力し、llms.txt の Pages の直後に `## Docs` でリンクし、`--headers` の charset にも入れます。
+
+```json
+"guide": {
+  "path": "/llms-full.txt",
+  "title": "使い方ガイド",
+  "summary": "AI に渡すと使い方を説明してもらえる説明書",
+  "lead": "この文書は〇〇の説明書です。…",
+  "aiNotes": ["この文書に書かれていないことは推測で補わず、…"],
+  "readingMap": [{ "ask": "どんなアプリか", "section": "1. 〇〇とは" }],
+  "sections": [
+    { "heading": "1. 〇〇とは", "from": "features", "subsections": [{ "heading": "〇〇がしないこと", "items": ["…"] }] },
+    { "heading": "2. はじめ方", "items": ["…"] },
+    { "heading": "8. よくある質問", "from": "faq" }
+  ]
+}
+```
+
+- `from: "features"` は description と機能一覧、`from: "faq"` は FAQ を本文にする（llms.txt・JSON-LD と同じ文なので、料金などが片方だけ古くならない）
+- 画面のボタン名は「」で囲み、画面の文言と同じにする（AI がそのまま案内できる）
+- アプリの画面には、この URL と「頼み方の文」をコピーできるボタンを置くと使ってもらえます
 
 #### 本文の紹介文（`body`）
 
@@ -176,7 +203,7 @@ Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付き�
   ```
   - `period` は `"month"` か `"year"`。JSON-LD では `UnitPriceSpecification`（`billingDuration`）、llms.txt の `## Pricing` では「月額 300 円」になります
   - 従来の `app.price` / `app.priceCurrency`（1件・期間なし）も使えます（`## Pricing` は出ません）
-- 省略できる項目: `ogImage` `author` `lang` `app` `features` `faq` `body` `aiCrawlers`
+- 省略できる項目: `ogImage` `author` `lang` `app` `features` `faq` `body` `guide` `aiCrawlers`
 
 ## 生成時のチェック
 
