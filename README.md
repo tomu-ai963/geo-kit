@@ -10,16 +10,22 @@ AI検索（ChatGPT / Claude / Perplexity / Google AI Overviews など）にプ�
 | `robots.txt` | AIクローラーを明示的に許可（`/api/` などは除外） |
 | `llms.txt` | AI向けのサイト概要（llmstxt.org 形式） |
 | `sitemap.xml` | 公開ページ一覧 |
-| `geo-head.html` | 各ページの `<head>` に入れるメタタグ・OGP・JSON-LD（貼り付け用の控え。`--inject` を使えば貼る必要なし） |
+| `geo-head.html` | 各ページの `<head>` に入れるメタタグ・OGP・JSON-LD（貼り付け用の控え。`--inject` を使うときは出さない） |
+| 本文の紹介文（任意） | HTML に置いた `<!-- GEO-BODY --><!-- /GEO-BODY -->` の間に、JS なしで読める紹介文（`body`） |
+| `_headers` の charset（任意） | Cloudflare の静的アセットで `llms.txt` / `robots.txt` に `charset=utf-8` を付ける（`--headers`） |
 
 ## ファイル構成
 
 ```
 geo.config.json   ← プロダクトごとに編集するのはここだけ
 geo-lib.mjs       ← 生成ロジック（Node / Workers 共通）
-geo-build.mjs     ← 静的サイト用 CLI
+geo-build.mjs     ← 静的サイト用 CLI（planFiles / syncFiles を import して自前のスクリプトからも使える）
 geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
+*.d.mts           ← TypeScript から import するときの型
 ```
+
+組み込み先では、コピーした kit のファイルに**手を入れない**でください（kit を更新したら丸ごと差し替える）。
+足りない機能は kit 側に入れます。
 
 `test/` と `package.json` は kit 自体のテスト用です。組み込み先にはコピー不要です。
 
@@ -36,7 +42,7 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 
 ### A. GitHub Pages など静的サイト
 
-1. 4ファイルをリポジトリの `geo/` などにコピー
+1. `geo-lib.mjs` `geo-build.mjs` `geo.config.json`（TypeScript なら `*.d.mts` も）をリポジトリの `geo/` などにコピー
 2. `geo.config.json` を編集
 3. 生成して公開ディレクトリに出力し、各ページの HTML に注入
 
@@ -51,6 +57,61 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 - `--inject` を使わない場合は、`geo-head.html` の該当ページ部分を手で `<head>` に貼ります
 - `geo-head.html` は公開ディレクトリではなく **config と同じフォルダ**に出力されます（ルート公開の場合は `geo/` ごと公開されますが、中身は各ページの `<head>` と同じなので問題ありません）
 - 既に手書きの `robots.txt` などがある場合は**上書きせずスキップ**して `⚠` を出します。中身を `geo.config.json` に移してから `--force` を付けて実行してください
+
+#### オプション
+
+| オプション | 用途 |
+|---|---|
+| `--html-root=<dir>` | 注入する HTML の場所（既定は outDir）。Vite の入口 `index.html` のように、HTML が公開ディレクトリの外にある場合 |
+| `--headers=<file>` | Cloudflare の `_headers` に、`llms.txt` / `robots.txt` の `charset=utf-8` を書き込む（`# GEO:` 〜 `# /GEO` のブロックだけ入れ替え、ほかのルールには触れない） |
+| `--check` | 書き込まずに、生成物とファイルが一致するかだけを見る。ずれていれば終了コード 1（テスト・CI 用。改行コードの違いは無視） |
+
+生成物をコミットする場合は `--check` をテストに入れておくと、設定を直して生成し忘れたときに気づけます。
+その場合は `pages[].lastmod` を書いてください（無いと sitemap に実行日が入り、日付が変わるとずれます）。
+
+例: Vite（`frontend/index.html` が入口、`frontend/public/` が公開ディレクトリ）を Workers の静的アセットで配る場合
+
+```bash
+node geo/geo-build.mjs geo/geo.config.json frontend/public --inject --html-root=frontend --headers=frontend/public/_headers
+```
+
+#### 自前のスクリプトから使う（ファイルを足したいとき）
+
+使い方ガイドなど、kit が作らないファイルも一緒に生成・照合したいときは、`planFiles` で計画して `syncFiles` で書き込みます。
+
+```js
+import { planFiles, syncFiles } from "./geo-build.mjs";
+
+const plan = planFiles(config, { outDir: "public", htmlRoot: ".", inject: true, headers: "public/_headers", headersExtra: ["/llms-full.txt"] });
+plan.files["public/llms-full.txt"] = buildGuide(config); // 自前の生成物を足す
+const { written, stale, skipped } = syncFiles(plan, { check: process.argv.includes("--check") });
+```
+
+#### 本文の紹介文（`body`）
+
+SPA の `#root` が空だと、JS を実行しないクローラーには本文が何もありません。HTML に目印を置き、
+
+```html
+<div id="root">
+  <!-- GEO-BODY --><!-- /GEO-BODY -->
+</div>
+```
+
+`body` を設定して `--inject` を付けると、目印の間に紹介文が入ります（React などは最初の描画で `#root` の中身を置き換えるので、画面には読み込みまでの間だけ出ます）。
+
+```json
+"body": {
+  "tag": "main",
+  "heading": true,
+  "lead": true,
+  "items": "features",
+  "classes": { "root": "mx-auto max-w-md", "heading": "text-3xl", "list": "text-sm" }
+}
+```
+
+- `heading: true` は `name`、`lead: true` は `tagline` を使う（文字列を書けばその文）
+- `items` は文の配列か、`"features"`（features をそのまま）
+- 目印は何度実行しても同じ結果になるよう、毎回中身ごと入れ替えます
 
 ### B. Cloudflare Workers
 
@@ -92,6 +153,13 @@ Workers の静的アセットは、ファイルに一致したリクエストを
 
 アセット側に `robots.txt` などを置いている場合も、そちらが Worker より先に返ります（＝既存ファイル優先）。
 
+#### ⚠ 静的アセットで `.txt` を配る場合は charset を付ける
+
+Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付きますが、**静的アセット（Workers の `[assets]` / Cloudflare Pages）は
+`.txt` を charset なしの `text/plain` で返します**。日本語の `llms.txt` がブラウザで化けることがあります。
+`wrangler dev` は charset を付けるので、ローカルでは気づけません。`--headers=<公開ディレクトリ>/_headers` で付けてください。
+（GitHub Pages は charset を付けて返すので不要です）
+
 ## 設定のコツ（中身が一番効きます）
 
 - `description` は「誰の・どんな課題を・どう解決するか」を具体的に。AIはここを要約に使います
@@ -99,7 +167,16 @@ Workers の静的アセットは、ファイルに一致したリクエストを
 - `pages` には**JavaScriptなしでも中身が読めるページ**だけを入れる。SPA本体は `disallowPaths` 側へ
 - `pages[].lastmod`（`"2026-10-08"` 形式）を書くと sitemap の更新日に使われます。
   書かない場合、静的ビルドは生成日、Worker は lastmod を出しません（毎回「今日」を返すと不正確な値として無視されるため）
-- 省略できる項目: `ogImage` `author` `lang` `app` `features` `faq` `aiCrawlers`
+- 料金は `app.offers` に**プランごと**に書く。無料プランだけを書くと、AI に「無料のアプリ」とだけ伝わります
+  ```json
+  "offers": [
+    { "name": "無料プラン", "price": "0" },
+    { "name": "有料プラン", "price": "300", "period": "month", "description": "税込" }
+  ]
+  ```
+  - `period` は `"month"` か `"year"`。JSON-LD では `UnitPriceSpecification`（`billingDuration`）、llms.txt の `## Pricing` では「月額 300 円」になります
+  - 従来の `app.price` / `app.priceCurrency`（1件・期間なし）も使えます（`## Pricing` は出ません）
+- 省略できる項目: `ogImage` `author` `lang` `app` `features` `faq` `body` `aiCrawlers`
 
 ## 生成時のチェック
 
