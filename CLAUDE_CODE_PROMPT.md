@@ -16,7 +16,9 @@
 1. リポジトリの構成を調べ、静的サイト（GitHub Pages）か Cloudflare Workers かを判定する
    - このリポジトリがドメイン直下を配信しているか確認する（README「置き場所の前提」）。直下でなければ止めて報告する
 2. 既存の README・LP・画面の文言から、geo/geo.config.json を実際の内容で埋める
-   - siteUrl / name / tagline / description / pages / features / faq / ogImage
+   - siteUrl / name / tagline / description / pages / features / faq / ogImage（運営者の屋号があれば publisher）
+   - description が 160 字を超えるなら、検索結果用の短い版を metaDescription に書く
+   - FAQ を画面に表示しているページを確認し、トップ以外なら pages[].faq で指定する
    - faq は実際のユーザーが聞きそうな質問を3〜6個
    - JS なしで中身が読めないページは pages に入れず、disallowPaths に入れる
    - 既存の robots.txt / sitemap.xml / llms.txt があれば、その内容（Disallow など）を config に移す
