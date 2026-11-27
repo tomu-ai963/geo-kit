@@ -22,6 +22,8 @@
    - 既存の robots.txt / sitemap.xml / llms.txt があれば、その内容（Disallow など）を config に移す
 3. 判定に応じて組み込む
    - 静的サイト: `node geo/geo-build.mjs geo/geo.config.json <公開ディレクトリ> --inject`
+     （HTML が公開ディレクトリの外なら `--html-root=`、Cloudflare の静的アセットで配るなら `--headers=<公開ディレクトリ>/_headers`。
+     生成物をコミットするなら `--check` をテストに入れる。README「オプション」参照）
      （既存ファイルを移し終えたら --force を付けて上書きする）
    - Workers: 既存の fetch を withGeo() でラップ（既存ルーティングは壊さない）
      静的アセットを使っている場合は wrangler 設定の assets.run_worker_first に pages のパスを入れる
