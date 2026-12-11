@@ -3,6 +3,15 @@
 AI検索（ChatGPT / Claude / Perplexity / Google AI Overviews など）にプロダクトを読み取ってもらうための雛形です。
 `geo.config.json` を1つ書けば、必要なファイルとタグがすべて生成されます。依存パッケージはありません（Node 18+）。
 
+Cloudflare Workers で配信しているなら、AI クローラーの訪問を記録する姉妹キット [Crawl Kit](https://github.com/tomu-ai963/crawl-kit) と重ねて使えます。
+
+```bash
+git clone https://github.com/tomu-ai963/geo-kit.git
+```
+
+必要なファイルを自分のリポジトリにコピーして使います（npm には公開していません）。
+手順は「[組み込み方](#組み込み方)」にあります。Claude Code に任せる場合は、[CLAUDE_CODE_PROMPT.md](CLAUDE_CODE_PROMPT.md) を貼り付けてください。
+
 ## 生成されるもの
 
 | ファイル | 役割 |
@@ -49,8 +58,8 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 
 `robots.txt` / `llms.txt` / `sitemap.xml` は**ドメイン直下でしか効きません**。
 
-- `app.tomu-ai.dev` のようにサブドメインごとに別サイト → それぞれのリポジトリに組み込めます
-- `tomu-ai.dev/app-a/` `tomu-ai.dev/app-b/` のようにパスで分けて別リポジトリから配信 → 各リポジトリの robots.txt は効きません。
+- `app.example.com` のようにサブドメインごとに別サイト → それぞれのリポジトリに組み込めます
+- `example.com/app-a/` `example.com/app-b/` のようにパスで分けて別リポジトリから配信 → 各リポジトリの robots.txt は効きません。
   ドメイン直下を配信しているリポジトリに1つだけ置き、`pages` に全アプリのページをまとめてください
 - `<user>.github.io/<repo>/`（プロジェクトページ）も同様に直下ではないので robots.txt は効きません
 
@@ -58,7 +67,7 @@ geo-worker.mjs    ← Cloudflare Workers 用ミドルウェア
 
 ### A. GitHub Pages など静的サイト
 
-1. `geo-lib.mjs` `geo-build.mjs` `geo.config.json`（TypeScript なら `*.d.mts` も）をリポジトリの `geo/` などにコピー
+1. `geo-lib.mjs` `geo-build.mjs` `geo.config.json` `LICENSE`（TypeScript なら `*.d.mts` も）をリポジトリの `geo/` などにコピー
 2. `geo.config.json` を編集
 3. 生成して公開ディレクトリに出力し、各ページの HTML に注入
 
@@ -173,6 +182,8 @@ SPA の `#root` が空だと、JS を実行しないクローラーには本文�
 
 ### B. Cloudflare Workers
 
+`geo-lib.mjs` `geo-worker.mjs` `geo.config.json` `LICENSE` を `src/` などにコピーし、既存の fetch を `withGeo` で包みます。
+
 ```js
 import config from "./geo.config.json";
 import { withGeo } from "./geo-worker.mjs";
@@ -232,6 +243,7 @@ Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付き�
   ```json
   "publisher": { "name": "屋号", "url": "https://example.com" }
   ```
+- 作者（個人）は `author` に、同じ形（`name` / `url`）で書きます
 - `faq` は実際に聞かれそうな質問を書く。AIの回答にそのまま引用されやすい部分です
 - `pages` には**JavaScriptなしでも中身が読めるページ**だけを入れる。SPA本体は `disallowPaths` 側へ
 - `pages[].lastmod`（`"2026-10-08"` 形式）を書くと sitemap の更新日に使われます。
@@ -269,3 +281,7 @@ Worker ミドルウェアが返す `llms.txt` には `charset=utf-8` が付き�
 ```bash
 npm test   # node --test（依存なし）
 ```
+
+## ライセンス
+
+[MIT](LICENSE)

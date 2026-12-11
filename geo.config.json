@@ -1,13 +1,9 @@
 {
-  "siteUrl": "https://example.tomu-ai.dev",
+  "siteUrl": "https://example.com",
   "name": "プロダクト名",
   "tagline": "一行で言うと何をするアプリか",
   "description": "AIや検索エンジンに読ませたい説明文。誰の、どんな課題を、どう解決するかを具体的に書く（160字を超えるなら、検索結果用の短い版を metaDescription に書く）。",
   "lang": "ja",
-  "author": {
-    "name": "とむ",
-    "url": "https://x.com/tomu_ai_dev"
-  },
   "ogImage": "/og.png",
   "app": {
     "category": "ProductivityApplication",
